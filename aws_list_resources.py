@@ -148,6 +148,7 @@ def apply_default_resources_filter(resource_type, resources):
                 "Deploy|ElasticBeanstalk|1",
                 "Deploy|OpsWorks|1",
                 "Deploy|S3|1",
+                "Deploy|S3PublishDev|1",
                 "Deploy|ServiceCatalog|1",
                 "Invoke|CodePipeline|1",
                 "Invoke|InspectorScan|1",
@@ -256,6 +257,17 @@ def apply_default_resources_filter(resource_type, resources):
         case "AWS::IoT::EncryptionConfiguration":
             return {k: v for k, v in resources.items() if k != account_id}
 
+        case "AWS::IoTManagedIntegrations::CloudConnector":
+            default_resources = (
+                "/0ceb310c61db4014acf6c4b0b7a97008",
+                "/45bbf9e301dc44bda90affc9ca823893",
+                "/9365fccb574542008002c6e16a2661c1",
+                "/bad4fce562694454ad06bb72cb224704",
+            )
+            return {
+                k: v for k, v in resources.items() if not any([k.endswith(suffix) for suffix in default_resources])
+            }
+
         case "AWS::KMS::Alias":
             return {k: v for k, v in resources.items() if not k.startswith("alias/aws/")}
 
@@ -294,6 +306,9 @@ def apply_default_resources_filter(resource_type, resources):
 
         case "AWS::RDS::OptionGroup":
             return {k: v for k, v in resources.items() if not k.startswith("default:")}
+
+        case "AWS::RedshiftServerless::ExpressConfiguration":
+            return {k: v for k, v in resources.items() if k != "express-default"}
 
         case "AWS::Route53Resolver::FirewallDomainList":
             return {k: v for k, v in resources.items() if not v["CreatorRequestId"].startswith("AWSManaged")}
@@ -360,15 +375,15 @@ def apply_default_resources_filter(resource_type, resources):
 
 def get_supported_resource_types(cloudformation_client, filter_prefix):
     """
-    Returns a list of resource types that are supported in a region by querying the CloudFormation registry.
-    Examples: AWS::EC2::RouteTable, AWS::IAM::Role, AWS::KMS::Key, etc.
-    Resource types can be filtered by a given prefix.
+    Returns the set of resource types that are supported in a region, as reported by the CloudFormation registry.
+    Examples: AWS::EC2::RouteTable, AWS::IAM::Role, AWS::KMS::Key, etc. The given prefix can be used to filter the
+    resource types returned.
     """
     resource_types = set()
     list_types_paginator = cloudformation_client.get_paginator("list_types")
-    pagination_filters = {"Category": "AWS_TYPES"}
+    list_types_filters = {"Category": "AWS_TYPES"}
     if filter_prefix:
-        pagination_filters["TypeNamePrefix"] = filter_prefix
+        list_types_filters["TypeNamePrefix"] = filter_prefix
 
     for provisioning_type in ("FULLY_MUTABLE", "IMMUTABLE"):
         for list_types_page in list_types_paginator.paginate(
@@ -376,19 +391,19 @@ def get_supported_resource_types(cloudformation_client, filter_prefix):
             Visibility="PUBLIC",
             ProvisioningType=provisioning_type,
             DeprecatedStatus="LIVE",
-            Filters=pagination_filters,
+            Filters=list_types_filters,
         ):
             for type in list_types_page["TypeSummaries"]:
                 resource_types.add(type["TypeName"])
 
-    return list(resource_types)
+    return resource_types
 
 
 def get_resources(cloudcontrol_client, resource_type):
     """
-    Returns a list of discovered resources of the given resource type. Uses the "List" operation of the Cloud Control
-    API. If the API call failed, an empty list is returned. If the API call likely failed because of permission
-    issues, a DeniedListOperationException is raised.
+    Returns a dict of discovered resources of the given resource type, retrieved via the Cloud Control API. If the
+    API call failed, an empty dict is returned. If the API call likely failed because of a permission issue, a
+    DeniedListOperationException is raised.
     """
     collected_resources = {}
     list_resources_paginator = cloudcontrol_client.get_paginator("list_resources")
@@ -397,24 +412,67 @@ def get_resources(cloudcontrol_client, resource_type):
             for resource in list_resources_page["ResourceDescriptions"]:
                 collected_resources[resource["Identifier"]] = json.loads(resource["Properties"])
 
-    except Exception as ex:
-        # There is unfortunately a long and non-uniform list of exceptions that can occur with the Cloud Control API,
-        # presumably because it just passes through the exceptions of the underlying services. Examples for when the
-        # "List" operation requires additional parameters or when the caller lacks permissions for an API call:
-        # UnsupportedActionException, InvalidRequestException, GeneralServiceException, ResourceNotFoundException,
-        # HandlerInternalFailureException, AccessDeniedException, AuthorizationError, etc. They are thus handled by
-        # this broad except clause. The end result is the same: resources for this resource type cannot be listed.
-        exception_msg = str(ex).lower()
+    # Catch known exceptions of the Cloud Control API that can occur when the "List" operation is not supported
+    # for a resource type, when the "List" operation requires additional parameters or when the caller lacks
+    # permissions. Only raise an DeniedListOperationException exception if it is likely a permission issue.
+    except (
+        cloudcontrol_client.exceptions.from_code("HandlerInternalFailureException"),
+        cloudcontrol_client.exceptions.from_code("GeneralServiceException"),
+        cloudcontrol_client.exceptions.from_code("TypeNotFoundException"),
+        cloudcontrol_client.exceptions.from_code("InvalidRequestException"),
+        cloudcontrol_client.exceptions.from_code("ResourceNotFoundException"),
+        cloudcontrol_client.exceptions.from_code("UnsupportedActionException"),
+        cloudcontrol_client.exceptions.from_code("ServiceInternalErrorException"),
+        cloudcontrol_client.exceptions.from_code("HandlerFailureException"),
+        cloudcontrol_client.exceptions.from_code("AccessDeniedException"),
+        cloudcontrol_client.exceptions.from_code("AuthorizationError"),
+    ) as ex:
+        exception_code = ex.response.get("Error", {}).get("Code", "")
         for keyword in ("denied", "authorization", "authorized"):
-            if keyword in exception_msg:
+            if keyword in exception_code.lower():
                 raise DeniedListOperationException()
 
     return collected_resources
 
 
+def get_common_string_prefix(str_values):
+    """
+    Returns the common prefix of the given strings. If there is no common prefix, an empty string is returned.
+    """
+    if not str_values:
+        return ""
+    shortest_str = min(str_values, key=len)
+    for pos, char in enumerate(shortest_str):
+        if any(s[pos] != char for s in str_values):
+            return shortest_str[0:pos]
+    return shortest_str
+
+
+def get_repeated_resource_types():
+    """
+    Returns the resource types that are reported in exactly the same way by all targeted regions (e.g., global
+    resources). If only one region is targeted, an empty list is returned.
+    """
+    if len(args.regions) < 2:
+        return []
+
+    repeated_resource_types = []
+    for resource_type in result_collection["regions"][args.regions[0]]:
+        resource_type_content = result_collection["regions"][args.regions[0]][resource_type]
+        is_repeated = True
+        for region in args.regions[1:]:
+            if result_collection["regions"][region].get(resource_type) != resource_type_content:
+                is_repeated = False
+                break
+        if is_repeated:
+            repeated_resource_types.append(resource_type)
+
+    return repeated_resource_types
+
+
 def log_error(msg, region):
     """
-    Logs the given error message to both the result file and to stdout.
+    Logs the given error message to both the result file and to console output.
     """
     result_collection["_metadata"]["errors"][region].append(msg)
     print("Error: {}".format(msg))
@@ -422,19 +480,20 @@ def log_error(msg, region):
 
 def analyze_region(region):
     """
-    Gets resource types that are supported in the given region, lists their respective resources (if not filtered by
-    arguments) and adds them to the result collection.
+    Reads resource types that are supported in the given region, lists their respective resources (if not filtered
+    by arguments) and adds them to the result collection.
     """
     boto_session = boto3.Session(profile_name=args.profile, region_name=region)
 
     print("Reading supported resource types for region {}".format(region))
     cloudformation_client = boto_session.client("cloudformation", config=BOTO_CLIENT_CONFIG)
 
-    # If there are resource type arguments, we can try to narrow down the listing of supported resource types
-    # to a common prefix. Consider prefixes until the first wildcard character supported by fnmatch: *, ?, [
+    # If there are resource type arguments, we can try to make the listing of supported resource types more efficient
+    # by limiting the listing to a common prefix. All prefix characters until the first wildcard character supported
+    # by fnmatch are considered: *, ?, [
     resource_types_in_arguments = set(args.include_resource_types + args.exclude_resource_types)
     resource_types_prefixes = [re.split(r"[*?[]", val)[0] for val in resource_types_in_arguments]
-    resource_types_common_prefix = os.path.commonprefix(resource_types_prefixes)
+    resource_types_common_prefix = get_common_string_prefix(resource_types_prefixes)
     try:
         resource_types_supported = get_supported_resource_types(cloudformation_client, resource_types_common_prefix)
     except Exception as ex:
@@ -451,40 +510,40 @@ def analyze_region(region):
             log_error(msg, region)
 
     # Filter resource types by include and exclude arguments
-    resource_types_enabled = set()
+    resource_types_targeted = set()
     for pattern in args.include_resource_types:
-        resource_types_enabled.update(fnmatch.filter(resource_types_supported, pattern))
+        resource_types_targeted.update(fnmatch.filter(resource_types_supported, pattern))
     for pattern in args.exclude_resource_types:
-        resource_types_enabled.difference_update(fnmatch.filter(resource_types_supported, pattern))
-    resource_types_enabled = sorted(resource_types_enabled)
+        resource_types_targeted.difference_update(fnmatch.filter(resource_types_supported, pattern))
+    resource_types_targeted = sorted(resource_types_targeted)
 
-    # Log if no resource types remain to be listed after applying arguments
-    if not resource_types_enabled:
-        msg = "Zero resource types to be listed for region: {}".format(region)
+    # Log if no resource types remain to be listed after applying include and exclude arguments
+    if not resource_types_targeted:
+        msg = "No resource types to be listed for region: {}".format(region)
         log_error(msg, region)
         return
 
-    # List resources for each enabled resource type
+    # List resources for each targeted resource type
     cloudcontrol_client = boto_session.client("cloudcontrol", config=BOTO_CLIENT_CONFIG)
-    for resource_type in resource_types_enabled:
+    for resource_type in resource_types_targeted:
         try:
             print("Listing {}, region {}".format(resource_type, region))
             resources = get_resources(cloudcontrol_client, resource_type)
             resources = apply_default_resources_filter(resource_type, resources)
             if resources:
-                if args.only_store_counts:
-                    result_collection["regions"][region][resource_type] = len(resources)
-                else:
-                    result_collection["regions"][region][resource_type] = resources
+                result_collection["regions"][region][resource_type] = resources
 
         except DeniedListOperationException:
             msg = "Access denied to list resource type in region {}: {}".format(region, resource_type)
+            log_error(msg, region)
+        except Exception as ex:
+            msg = "Unable to list resource type in region {}: {}: {}".format(region, resource_type, str(ex))
             log_error(msg, region)
 
 
 def parse_resource_types(val):
     """
-    Argument parser.
+    Parses resource type arguments.
     """
     if not val:
         return []
@@ -496,7 +555,7 @@ def parse_resource_types(val):
 
 def parse_regions(val):
     """
-    Argument parser.
+    Parses region argument.
     """
     if val == "ALL":
         return val
@@ -539,12 +598,6 @@ if __name__ == "__main__":
         help="Only list the specified comma-separated resource types (supports wildcards).",
     )
     parser.add_argument(
-        "--only-store-counts",
-        default=False,
-        action="store_true",
-        help="Only store resource counts instead of extended resource information.",
-    )
-    parser.add_argument(
         "--profile",
         help="Named AWS profile to use when running the command.",
     )
@@ -565,6 +618,8 @@ if __name__ == "__main__":
     try:
         sts_client = boto_session.client("sts", config=BOTO_CLIENT_CONFIG)
         get_caller_identity_response = sts_client.get_caller_identity()
+        account_id = get_caller_identity_response["Account"]
+        account_principal = get_caller_identity_response["Arn"]
     except (
         botocore.exceptions.LoginTokenLoadError,
         botocore.exceptions.NoCredentialsError,
@@ -583,9 +638,6 @@ if __name__ == "__main__":
             raise
         print("No or invalid AWS credentials configured")
         sys.exit(1)
-    else:
-        account_id = get_caller_identity_response["Account"]
-        account_principal = get_caller_identity_response["Arn"]
 
     # Prepare target regions
     ec2_client = boto_session.client("ec2", config=BOTO_CLIENT_CONFIG)
@@ -620,19 +672,37 @@ if __name__ == "__main__":
             "invocation": " ".join(sys.argv),
             "run_timestamp": run_timestamp,
         },
-        "regions": {region: {} for region in args.regions},
+        "regions": {
+            "_multiple": {},
+            **{region: {} for region in args.regions},
+        },
     }
 
-    # Collect resources using one thread for each target region
+    # Collect resources using one thread per target region
     print("Analyzing account ID {}".format(account_id))
+    futures = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(args.regions)) as executor:
         for region in args.regions:
-            executor.submit(analyze_region, region)
-    print("Listing done")
+            future = executor.submit(analyze_region, region)
+            futures[future] = region
+        for future in concurrent.futures.as_completed(futures.keys()):
+            try:
+                future.result()
+            except Exception as ex:
+                region = futures[future]
+                msg = "Unexpected error while collecting resources for region {}: {}".format(region, str(ex))
+                log_error(msg, region)
+
+    # Move resources that are reported by all regions in exactly the same way (e.g., global resources) to the
+    # "_multiple" section of the result collection
+    for resource_type in get_repeated_resource_types():
+        for region in args.regions:
+            resource_content = result_collection["regions"][region].pop(resource_type)
+        result_collection["regions"]["_multiple"][resource_type] = resource_content
 
     # Write result file
     result_file = os.path.join(results_directory, "resources_{}_{}.json".format(account_id, run_timestamp))
     with open(result_file, "w") as out_file:
         json.dump(result_collection, out_file, indent=2, sort_keys=True)
 
-    print("\nResult file written to {}".format(result_file))
+    print("\nDone, result file written to {}".format(result_file))

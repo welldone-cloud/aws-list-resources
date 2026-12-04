@@ -3,8 +3,8 @@
 Uses the AWS Cloud Control API to list resources that are present in a given AWS account and region(s). Discovered resources are written to a JSON result file. See example result file [here](doc/example_results.json).
 
 Main differences in comparison to using AWS Resource Explorer are:
-* The AWS Cloud Control API supports a higher number of resources (see [here](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/supported-resources.html) vs. [here](https://docs.aws.amazon.com/resource-explorer/latest/userguide/supported-resource-types.html)).
-* Creating views and indexes in AWS Resource Explorer requires write access to the underlying account. This script only requires read access.
+* The AWS Cloud Control API supports a higher number of resource types (see [here](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/supported-resources.html) vs. [here](https://docs.aws.amazon.com/resource-explorer/latest/userguide/supported-resource-types.html)).
+* Creating views and indexes in AWS Resource Explorer requires write access to the AWS account analyzed. This script only requires read access.
 * The AWS Cloud Control API returns global AWS resources in each AWS region. This means that it is sufficient to scan your primary AWS region with this script, and global resources (like IAM roles or CloudFront distributions) will also be shown in the result file.
 
 
@@ -33,12 +33,10 @@ python aws_list_resources.py --regions ALL --include-resource-types AWS::EC2::*,
 ## Supported arguments
 
 ```
---exclude-resource-types 
+--exclude-resource-types EXCLUDE_RESOURCE_TYPES
     Do not list the specified comma-separated resource types (supports wildcards).
---include-resource-types 
+--include-resource-types INCLUDE_RESOURCE_TYPES
     Only list the specified comma-separated resource types (supports wildcards).
---only-store-counts 
-    Only store resource counts instead of extended resource information.
 --profile PROFILE
     Named AWS profile to use when running the command.
 --regions REGIONS
@@ -48,22 +46,22 @@ python aws_list_resources.py --regions ALL --include-resource-types AWS::EC2::*,
 
 ## Notes
 
-* The script can only discover resources that are supported by the `List` operation of the AWS Cloud Control API ([see here](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/supported-resources.html)).
+* The script can only discover resources that offer support for the `List` operation of the AWS Cloud Control API ([see here](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/supported-resources.html)).
 
-* The script filters out default resources that AWS creates in each account and that often cannot be modified or deleted. However, AWS may create new default resources any time that the script does not correctly filter yet. Please create an issue in case you notice missing filters.
+* The script filters out default resources that AWS creates in each account and that often cannot be modified or deleted. However, AWS may create new default resources any time that the script does not filter yet. Please create an issue in case you notice missing filters for default resources.
 
 
 ## IAM permissions required
 
 The script requires read access to the CloudFormation service and to all AWS services you want to list resources for. It does not require write access and does not make any mutating API calls. 
 
-In practice, there is a balance between granting only the permissions required and being able to list a high number of different resource types within an account. You may use the following AWS-managed policies when running the script:
+In practice, there is a balance between granting only the permissions required and being able to list a high number of resource types within an account. You may use the following AWS-managed policies when running the script:
 
 | AWS-managed policy | Resource type coverage | Comment | 
-| -------- | ------- | ------- |
-| `ViewOnlyAccess` | Medium | This policy grants your principal only permissions to read metadata within your AWS account. However, it is not well-maintained by AWS: Certain resource types cannot be listed at all, or the policy is only updated with a significant delay after a new service or feature was released. |
-| `ReadOnlyAccess` | High | This policy grants your principal permissions to read both metadata and content within your AWS account. It is better maintained than `ViewOnlyAccess` and can thus list a higher number resource types. |
-| `AdministratorAccess` | Highest | This policy grants your principal full read and write access within your AWS account. On the other hand, it is also capable of listing the most resource types: AWS service teams do not need to actively adapt this policy when releasing a new service or feature, because all API calls are allowed by default. |
+| :--- | :--- | :--- |
+| `ViewOnlyAccess` | Medium | This policy grants only permissions to read metadata within your AWS account. However, it is not well-maintained by AWS: Certain resource types cannot be listed at all, or the policy is only updated with significant delay after a new service or feature was released. |
+| `ReadOnlyAccess` | High | This policy grants permissions to read both metadata and content within your AWS account. It is better maintained than `ViewOnlyAccess` and can thus list a higher number of resource types. |
+| `AdministratorAccess` | Highest | This policy grants full read and write access within your AWS account. On the other hand, it is also capable of listing the most resource types: AWS service teams do not need to actively adapt this policy when releasing a new service or feature, because all API calls are allowed by default. |
 
 In case the script does not have permissions to list a certain resource type, an error message is shown in the console output and in the result file (`"Access denied to list resource type [...]"`).
 

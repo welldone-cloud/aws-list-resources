@@ -13,6 +13,7 @@
         "run_timestamp": "20250315215910"
     },
     "regions": {
+        "_multiple": {},
         "eu-central-1": {
             "AWS::Athena::WorkGroup": {
                 "Spark_primary": {
