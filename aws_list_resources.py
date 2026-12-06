@@ -19,6 +19,8 @@ import sys
 AWS_DEFAULT_REGION = "us-east-1"
 
 BOTO_CLIENT_CONFIG = botocore.config.Config(
+    connect_timeout=5,
+    read_timeout=20,
     retries={"total_max_attempts": 5, "mode": "standard"},
     user_agent_appid="aws-list-resources",
 )
@@ -39,7 +41,7 @@ def apply_default_resources_filter(resource_type, resources):
             return {k: v for k, v in resources.items() if not k.startswith("AppConfig.")}
 
         case "AWS::AppConfig::Extension":
-            return {k: v for k, v in resources.items() if "::extension/AWS." not in v["Arn"]}
+            return {k: v for k, v in resources.items() if "::extension/AWS." not in v.get("Arn", "")}
 
         case "AWS::AppRunner::AutoScalingConfiguration":
             return {k: v for k, v in resources.items() if ":autoscalingconfiguration/DefaultConfiguration/" not in k}
@@ -115,7 +117,7 @@ def apply_default_resources_filter(resource_type, resources):
             return {k: v for k, v in resources.items() if k not in default_resources}
 
         case "AWS::CloudTrail::Dashboard":
-            return {k: v for k, v in resources.items() if v["Type"] != "MANAGED"}
+            return {k: v for k, v in resources.items() if v.get("Type") != "MANAGED"}
 
         case "AWS::CodeDeploy::DeploymentConfig":
             return {k: v for k, v in resources.items() if not k.startswith("CodeDeployDefault.")}
@@ -167,7 +169,7 @@ def apply_default_resources_filter(resource_type, resources):
             return {k: v for k, v in resources.items() if not k.startswith("default.")}
 
         case "AWS::EC2::PrefixList":
-            return {k: v for k, v in resources.items() if v["OwnerId"] != "AWS"}
+            return {k: v for k, v in resources.items() if v.get("OwnerId") != "AWS"}
 
         case "AWS::ECS::CapacityProvider":
             default_resources = ("FARGATE", "FARGATE_SPOT")
@@ -264,13 +266,15 @@ def apply_default_resources_filter(resource_type, resources):
             return {k: v for k, v in resources.items() if not k.startswith("alias/aws/")}
 
         case "AWS::MediaLive::CloudWatchAlarmTemplate":
-            return {k: v for k, v in resources.items() if "::cloudwatch-alarm-template:aws-" not in v["Arn"]}
+            return {k: v for k, v in resources.items() if "::cloudwatch-alarm-template:aws-" not in v.get("Arn", "")}
 
         case "AWS::MediaConvert::Queue":
             return {k: v for k, v in resources.items() if k != "Default"}
 
         case "AWS::MediaLive::CloudWatchAlarmTemplateGroup":
-            return {k: v for k, v in resources.items() if "::cloudwatch-alarm-template-group:aws-" not in v["Arn"]}
+            return {
+                k: v for k, v in resources.items() if "::cloudwatch-alarm-template-group:aws-" not in v.get("Arn", "")
+            }
 
         case "AWS::MemoryDB::ACL":
             return {k: v for k, v in resources.items() if k != "open-access"}
@@ -288,7 +292,7 @@ def apply_default_resources_filter(resource_type, resources):
             return {k: v for k, v in resources.items() if not k.startswith("default.")}
 
         case "AWS::RAM::Permission":
-            return {k: v for k, v in resources.items() if v["PermissionType"] != "AWS_MANAGED"}
+            return {k: v for k, v in resources.items() if v.get("PermissionType") != "AWS_MANAGED"}
 
         case "AWS::RDS::DBClusterParameterGroup":
             return {k: v for k, v in resources.items() if not k.startswith("default.")}
@@ -303,7 +307,7 @@ def apply_default_resources_filter(resource_type, resources):
             return {k: v for k, v in resources.items() if k != "express-default"}
 
         case "AWS::Route53Resolver::FirewallDomainList":
-            return {k: v for k, v in resources.items() if not v["CreatorRequestId"].startswith("AWSManaged")}
+            return {k: v for k, v in resources.items() if not v.get("CreatorRequestId", "").startswith("AWSManaged")}
 
         case "AWS::Route53Resolver::ResolverRule":
             return {k: v for k, v in resources.items() if not k.startswith("rslvr-autodefined-")}
@@ -312,7 +316,7 @@ def apply_default_resources_filter(resource_type, resources):
             return {k: v for k, v in resources.items() if not k.startswith("rslvr-autodefined-")}
 
         case "AWS::S3::BucketPolicy":
-            return {k: v for k, v in resources.items() if v["PolicyDocument"]}
+            return {k: v for k, v in resources.items() if v.get("PolicyDocument")}
 
         case "AWS::S3::StorageLens":
             return {k: v for k, v in resources.items() if k != "default-account-dashboard"}
@@ -350,7 +354,7 @@ def apply_default_resources_filter(resource_type, resources):
             }
 
         case "AWS::SSM::PatchBaseline":
-            return {k: v for k, v in resources.items() if not v["Name"].startswith("AWS-")}
+            return {k: v for k, v in resources.items() if not v.get("Name", "").startswith("AWS-")}
 
         case "AWS::Scheduler::ScheduleGroup":
             return {k: v for k, v in resources.items() if k != "default"}
@@ -403,7 +407,7 @@ def get_resources(cloudcontrol_client, resource_type):
             resources_in_page = apply_default_resources_filter(
                 resource_type,
                 {
-                    item["Identifier"]: json.loads(item["Properties"])
+                    item["Identifier"]: json.loads(item.get("Properties", "{}"))
                     for item in list_resources_page["ResourceDescriptions"]
                 },
             )
@@ -418,7 +422,7 @@ def get_resources(cloudcontrol_client, resource_type):
                             TypeName=resource_type, Identifier=resource_identifier
                         )
                         resources_in_page[resource_identifier] = json.loads(
-                            get_resource_response["ResourceDescription"]["Properties"]
+                            get_resource_response["ResourceDescription"].get("Properties", "{}")
                         )
                     except Exception:
                         pass
@@ -582,7 +586,7 @@ if __name__ == "__main__":
                 installed_version = packaging.version.parse(importlib.metadata.version(requirement.name))
                 if installed_version not in expected_version_specifier:
                     raise ImportError()
-            except:
+            except Exception:
                 print("Unfulfilled requirement: {}".format(requirements_line))
                 sys.exit(1)
 
@@ -614,21 +618,23 @@ if __name__ == "__main__":
     parser.add_argument(
         "--store-details",
         action="store_true",
-        help="Store additional information about each discovered resource beyond the default listing.",
+        help="Fetch a more detailed resource configuration description for each discovered resource.",
     )
     args = parser.parse_args()
 
-    # Test for valid credentials
+    # Use the default region configured by the user and use a fallback value if none is set
     try:
-        boto_session = boto3.Session(profile_name=args.profile, region_name=AWS_DEFAULT_REGION)
+        boto_session = boto3.Session(profile_name=args.profile)
+        if not boto_session.region_name:
+            boto_session = boto3.Session(profile_name=args.profile, region_name=AWS_DEFAULT_REGION)
     except botocore.exceptions.ProfileNotFound as ex:
         print("Error: {}".format(ex))
         sys.exit(1)
+
+    # Test for valid credentials
     try:
         sts_client = boto_session.client("sts", config=BOTO_CLIENT_CONFIG)
         get_caller_identity_response = sts_client.get_caller_identity()
-        account_id = get_caller_identity_response["Account"]
-        account_principal = get_caller_identity_response["Arn"]
     except (
         botocore.exceptions.LoginTokenLoadError,
         botocore.exceptions.NoCredentialsError,
@@ -645,7 +651,15 @@ if __name__ == "__main__":
             "SignatureDoesNotMatch",
         ):
             raise
-        print("No or invalid AWS credentials configured")
+        print("No or invalid AWS credentials configured for partition 'aws'")
+        sys.exit(1)
+
+    # Get account details and validate partition
+    account_id = get_caller_identity_response["Account"]
+    account_principal = get_caller_identity_response["Arn"]
+    partition = account_principal.split(":")[1]
+    if partition != "aws":
+        print("Invalid AWS partition '{}': only 'aws' is supported".format(partition))
         sys.exit(1)
 
     # Prepare target regions

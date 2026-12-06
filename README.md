@@ -42,7 +42,7 @@ python aws_list_resources.py --regions ALL --include-resource-types AWS::EC2::*,
 --regions REGIONS
     Comma-separated list of target AWS regions or 'ALL'.
 --store-details
-    Store additional information about each discovered resource beyond the default listing.
+    Fetch a more detailed resource configuration description for each discovered resource.
 ```
 
 
@@ -52,10 +52,12 @@ python aws_list_resources.py --regions ALL --include-resource-types AWS::EC2::*,
 
 * The script filters out default resources that AWS creates in each account and that often cannot be modified or deleted. However, AWS may create new default resources any time that the script does not filter yet. Please create an issue in case you notice missing filters for default resources.
 
+* The script currently supports only the AWS commercial partition (`aws`).
+
 
 ## IAM permissions required
 
-The script requires read access to the CloudFormation service (which backs the Cloud Control API) and to all AWS services you want to list resources for. It does not require write access and does not make any mutating API calls. 
+The script requires read access to the CloudFormation service (which backs the Cloud Control API), to the EC2 service (to read region information) and to all AWS services you want to list resources for. It does not require write access and does not make any mutating API calls. 
 
 In practice, there is a balance between granting only the permissions required and being able to list a high number of resource types within an account. You may use the following AWS-managed policies when running the script:
 
@@ -63,7 +65,7 @@ In practice, there is a balance between granting only the permissions required a
 | :--- | :--- | :--- |
 | `ViewOnlyAccess` | Medium | This policy grants only permissions to read metadata within your AWS account. However, it is not well-maintained by AWS: Certain resource types cannot be listed at all, or the policy is only updated with significant delay after a new service or feature was released. |
 | `ReadOnlyAccess` | High | This policy grants permissions to read both metadata and content within your AWS account. It is better maintained than `ViewOnlyAccess` and can thus list a higher number of resource types. |
-| `AdministratorAccess` | Highest | This policy grants full read and write access within your AWS account. On the other hand, it is also capable of listing the most resource types: AWS service teams do not need to actively adapt this policy when releasing a new service or feature, because all API calls are allowed by default. |
+| `AdministratorAccess` | Highest | This policy grants full read and write access within your AWS account. However, it is also capable of listing the most resource types: AWS service teams do not need to actively adapt this policy when releasing a new service or feature, because all API calls are allowed by default. |
 
 In case the script does not have permissions to list a certain resource type, an error message is shown in the console output and in the result file.
 
