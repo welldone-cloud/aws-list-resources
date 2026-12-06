@@ -4,9 +4,9 @@
         "account_principal": "arn:aws:iam::123456789012:user/myuser",
         "errors": {
             "eu-central-1": [
-                "Access denied to list resource type in region eu-central-1: AWS::Macie::AllowList",
-                "Access denied to list resource type in region eu-central-1: AWS::Macie::CustomDataIdentifier",
-                "Access denied to list resource type in region eu-central-1: AWS::Macie::FindingsFilter"
+                "Unable to list resource type in region eu-central-1: AWS::Macie::CustomDataIdentifier: An error occurred (AccessDeniedException) when calling the ListResources operation: AWS::Macie::CustomDataIdentifier Handler returned status FAILED: The request failed because Macie is not enabled in the current Region (HandlerErrorCode: AccessDenied, RequestToken: 5c06fca0-2096-4714-a0e7-3a37471da3b0)",
+                "Unable to list resource type in region eu-central-1: AWS::Macie::FindingsFilter: An error occurred (AccessDeniedException) when calling the ListResources operation: AWS::Macie::FindingsFilter Handler returned status FAILED: The request failed because Macie is not enabled in current Region (HandlerErrorCode: AccessDenied, RequestToken: f7ed2dbb-dcdc-41e0-92b1-9c32e1c18ac8)",
+                "Unable to list resource type in region eu-central-1: AWS::Macie::Member: An error occurred (AccessDeniedException) when calling the ListResources operation: AWS::Macie::Member Handler returned status FAILED: Macie is not enabled (Service: Macie2; Operation: ListMembers; Status Code: 403; Error Code: AccessDeniedException; Request ID: 7211776a-1546-41ab-ac50-2a33cca39f08) (HandlerErrorCode: AccessDenied, RequestToken: b0bc403d-983c-482f-824e-e490c7092f19)"
             ]
         },
         "invocation": "aws_list_resources.py --region eu-central-1",

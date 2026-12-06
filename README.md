@@ -65,5 +65,5 @@ In practice, there is a balance between granting only the permissions required a
 | `ReadOnlyAccess` | High | This policy grants permissions to read both metadata and content within your AWS account. It is better maintained than `ViewOnlyAccess` and can thus list a higher number of resource types. |
 | `AdministratorAccess` | Highest | This policy grants full read and write access within your AWS account. On the other hand, it is also capable of listing the most resource types: AWS service teams do not need to actively adapt this policy when releasing a new service or feature, because all API calls are allowed by default. |
 
-In case the script does not have permissions to list a certain resource type, an error message is shown in the console output and in the result file (`"Access denied to list resource type [...]"`).
+In case the script does not have permissions to list a certain resource type, an error message is shown in the console output and in the result file.
 

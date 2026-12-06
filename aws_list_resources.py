@@ -26,14 +26,6 @@ BOTO_CLIENT_CONFIG = botocore.config.Config(
 TIMESTAMP_FORMAT = "%Y%m%d%H%M%S"
 
 
-class DeniedListOperationException(Exception):
-    """
-    Raised when the "List" operation of the Cloud Control API failed due to permission errors.
-    """
-
-    pass
-
-
 def apply_default_resources_filter(resource_type, resources):
     """
     Filters out default resources that are always present in an AWS account, independent of whether the respective
@@ -401,9 +393,8 @@ def get_supported_resource_types(cloudformation_client, filter_prefix):
 
 def get_resources(cloudcontrol_client, resource_type):
     """
-    Returns a dict of discovered resources of the given resource type, retrieved via the Cloud Control API. If the
-    API call failed, an empty dict is returned. If the API call likely failed because of a permission issue, a
-    DeniedListOperationException is raised.
+    Returns a dict of discovered resources of the given resource type, retrieved via the Cloud Control API. In case
+    listing fails due to known common Cloud Control API exceptions, an empty dict is returned.
     """
     collected_resources = {}
     list_resources_paginator = cloudcontrol_client.get_paginator("list_resources")
@@ -434,9 +425,8 @@ def get_resources(cloudcontrol_client, resource_type):
 
             collected_resources.update(resources_in_page)
 
-    # Catch known exceptions of the Cloud Control API that can occur when the "List" operation is not supported
-    # for a resource type, when the "List" operation requires additional parameters or when the caller lacks
-    # permissions. Only raise an DeniedListOperationException exception if it is likely a permission issue.
+    # Ignore known exceptions of the Cloud Control API that can occur when the "List" operation is not
+    # supported for a resource type or when the "List" operation requires additional parameters.
     except (
         cloudcontrol_client.exceptions.from_code("HandlerInternalFailureException"),
         cloudcontrol_client.exceptions.from_code("GeneralServiceException"),
@@ -446,13 +436,9 @@ def get_resources(cloudcontrol_client, resource_type):
         cloudcontrol_client.exceptions.from_code("UnsupportedActionException"),
         cloudcontrol_client.exceptions.from_code("ServiceInternalErrorException"),
         cloudcontrol_client.exceptions.from_code("HandlerFailureException"),
-        cloudcontrol_client.exceptions.from_code("AccessDeniedException"),
-        cloudcontrol_client.exceptions.from_code("AuthorizationError"),
-    ) as ex:
-        exception_code = ex.response.get("Error", {}).get("Code", "")
-        for keyword in ("denied", "authorization", "authorized"):
-            if keyword in exception_code.lower():
-                raise DeniedListOperationException()
+        cloudcontrol_client.exceptions.from_code("AlreadyExistsException"),
+    ):
+        pass
 
     return collected_resources
 
@@ -554,9 +540,6 @@ def analyze_region(region):
             if resources:
                 result_collection["regions"][region][resource_type] = resources
 
-        except DeniedListOperationException:
-            msg = "Access denied to list resource type in region {}: {}".format(region, resource_type)
-            log_error(msg, region)
         except Exception as ex:
             msg = "Unable to list resource type in region {}: {}: {}".format(region, resource_type, str(ex))
             log_error(msg, region)
