@@ -41,19 +41,21 @@ python aws_list_resources.py --regions ALL --include-resource-types AWS::EC2::*,
     Named AWS profile to use when running the command.
 --regions REGIONS
     Comma-separated list of target AWS regions or 'ALL'.
+--store-details
+    Store additional information about each discovered resource beyond the default listing.
 ```
 
 
 ## Notes
 
-* The script can only discover resources that offer support for the `List` operation of the AWS Cloud Control API ([see here](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/supported-resources.html)).
+* The script can only discover resources that offer support for the `List` operation of the AWS Cloud Control API (see [here](https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/supported-resources.html)).
 
 * The script filters out default resources that AWS creates in each account and that often cannot be modified or deleted. However, AWS may create new default resources any time that the script does not filter yet. Please create an issue in case you notice missing filters for default resources.
 
 
 ## IAM permissions required
 
-The script requires read access to the CloudFormation service and to all AWS services you want to list resources for. It does not require write access and does not make any mutating API calls. 
+The script requires read access to the CloudFormation service (which backs the Cloud Control API) and to all AWS services you want to list resources for. It does not require write access and does not make any mutating API calls. 
 
 In practice, there is a balance between granting only the permissions required and being able to list a high number of resource types within an account. You may use the following AWS-managed policies when running the script:
 

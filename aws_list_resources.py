@@ -409,8 +409,30 @@ def get_resources(cloudcontrol_client, resource_type):
     list_resources_paginator = cloudcontrol_client.get_paginator("list_resources")
     try:
         for list_resources_page in list_resources_paginator.paginate(TypeName=resource_type):
-            for resource in list_resources_page["ResourceDescriptions"]:
-                collected_resources[resource["Identifier"]] = json.loads(resource["Properties"])
+            resources_in_page = apply_default_resources_filter(
+                resource_type,
+                {
+                    item["Identifier"]: json.loads(item["Properties"])
+                    for item in list_resources_page["ResourceDescriptions"]
+                },
+            )
+
+            # The Cloud Control "List" operation already returns resource properties. Depending on the resource
+            # type, more information can be available via the "Get" operation. We try to fetch this information
+            # here, but stick with the already available result of the "List" operation on any kind of error.
+            if args.store_details:
+                for resource_identifier in resources_in_page:
+                    try:
+                        get_resource_response = cloudcontrol_client.get_resource(
+                            TypeName=resource_type, Identifier=resource_identifier
+                        )
+                        resources_in_page[resource_identifier] = json.loads(
+                            get_resource_response["ResourceDescription"]["Properties"]
+                        )
+                    except Exception:
+                        pass
+
+            collected_resources.update(resources_in_page)
 
     # Catch known exceptions of the Cloud Control API that can occur when the "List" operation is not supported
     # for a resource type, when the "List" operation requires additional parameters or when the caller lacks
@@ -529,7 +551,6 @@ def analyze_region(region):
         try:
             print("Listing {}, region {}".format(resource_type, region))
             resources = get_resources(cloudcontrol_client, resource_type)
-            resources = apply_default_resources_filter(resource_type, resources)
             if resources:
                 result_collection["regions"][region][resource_type] = resources
 
@@ -606,6 +627,11 @@ if __name__ == "__main__":
         required=True,
         type=parse_regions,
         help="Comma-separated list of target AWS regions or 'ALL'.",
+    )
+    parser.add_argument(
+        "--store-details",
+        action="store_true",
+        help="Store additional information about each discovered resource beyond the default listing.",
     )
     args = parser.parse_args()
 
