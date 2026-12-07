@@ -21,7 +21,7 @@ AWS_DEFAULT_REGION = "us-east-1"
 BOTO_CLIENT_CONFIG = botocore.config.Config(
     connect_timeout=5,
     read_timeout=20,
-    retries={"total_max_attempts": 5, "mode": "standard"},
+    retries={"total_max_attempts": 10, "mode": "standard"},
     user_agent_appid="aws-list-resources",
 )
 
@@ -421,9 +421,12 @@ def get_resources(cloudcontrol_client, resource_type):
                         get_resource_response = cloudcontrol_client.get_resource(
                             TypeName=resource_type, Identifier=resource_identifier
                         )
-                        resources_in_page[resource_identifier] = json.loads(
+                        resource_properties = json.loads(
                             get_resource_response["ResourceDescription"].get("Properties", "{}")
                         )
+                        if resource_properties:
+                            resources_in_page[resource_identifier] = resource_properties
+
                     except Exception:
                         pass
 
@@ -538,8 +541,8 @@ def analyze_region(region):
     # List resources for each targeted resource type
     cloudcontrol_client = boto_session.client("cloudcontrol", config=BOTO_CLIENT_CONFIG)
     for resource_type in resource_types_targeted:
+        print("Listing {}, region {}".format(resource_type, region))
         try:
-            print("Listing {}, region {}".format(resource_type, region))
             resources = get_resources(cloudcontrol_client, resource_type)
             if resources:
                 result_collection["regions"][region][resource_type] = resources
@@ -653,10 +656,11 @@ if __name__ == "__main__":
             raise
         print("No or invalid AWS credentials configured for partition 'aws'")
         sys.exit(1)
+    else:
+        account_id = get_caller_identity_response["Account"]
+        account_principal = get_caller_identity_response["Arn"]
 
-    # Get account details and validate partition
-    account_id = get_caller_identity_response["Account"]
-    account_principal = get_caller_identity_response["Arn"]
+    # Validate partition
     partition = account_principal.split(":")[1]
     if partition != "aws":
         print("Invalid AWS partition '{}': only 'aws' is supported".format(partition))
@@ -684,6 +688,9 @@ if __name__ == "__main__":
         os.mkdir(results_directory)
     except FileExistsError:
         pass
+    except PermissionError:
+        print("Unable to create results directory: permission denied")
+        sys.exit(1)
 
     # Prepare result collection structure
     run_timestamp = datetime.datetime.now(datetime.timezone.utc).strftime(TIMESTAMP_FORMAT)
@@ -725,7 +732,7 @@ if __name__ == "__main__":
 
     # Write result file
     result_file = os.path.join(results_directory, "resources_{}_{}.json".format(account_id, run_timestamp))
-    with open(result_file, "w") as out_file:
+    with open(result_file, "w", encoding="utf-8") as out_file:
         json.dump(result_collection, out_file, indent=2, sort_keys=True)
 
     print("\nDone, result file written to {}".format(result_file))
