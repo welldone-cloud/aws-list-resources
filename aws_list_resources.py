@@ -558,22 +558,22 @@ def parse_resource_types(val):
     """
     if not val:
         return []
-    for resource_type in val.split(","):
-        if not resource_type:
-            raise argparse.ArgumentTypeError("Invalid resource type specification")
-    return val.split(",")
+    resource_types = [item.strip() for item in val.split(",")]
+    if not all(resource_types):
+        raise argparse.ArgumentTypeError("Invalid resource type specification")
+    return resource_types
 
 
 def parse_regions(val):
     """
     Parses region argument.
     """
-    if val == "ALL":
-        return val
-    for region in val.split(","):
-        if not region or region == "ALL":
-            raise argparse.ArgumentTypeError("Invalid region specification")
-    return sorted(set(val.split(",")))
+    if val.strip() == "ALL":
+        return "ALL"
+    regions = [item.strip() for item in val.split(",")]
+    if not all(regions) or "ALL" in regions:
+        raise argparse.ArgumentTypeError("Invalid region specification")
+    return sorted(set(regions))
 
 
 if __name__ == "__main__":
@@ -630,7 +630,7 @@ if __name__ == "__main__":
         boto_session = boto3.Session(profile_name=args.profile)
         if not boto_session.region_name:
             boto_session = boto3.Session(profile_name=args.profile, region_name=AWS_DEFAULT_REGION)
-    except botocore.exceptions.ProfileNotFound as ex:
+    except botocore.exceptions.BotoCoreError as ex:
         print("Error: {}".format(ex))
         sys.exit(1)
 
@@ -638,23 +638,8 @@ if __name__ == "__main__":
     try:
         sts_client = boto_session.client("sts", config=BOTO_CLIENT_CONFIG)
         get_caller_identity_response = sts_client.get_caller_identity()
-    except (
-        botocore.exceptions.LoginTokenLoadError,
-        botocore.exceptions.NoCredentialsError,
-        botocore.exceptions.PartialCredentialsError,
-        botocore.exceptions.CredentialRetrievalError,
-        botocore.exceptions.UnknownCredentialError,
-        botocore.exceptions.ClientError,
-        botocore.exceptions.LoginRefreshRequired,
-    ) as ex:
-        if isinstance(ex, botocore.exceptions.ClientError) and ex.response["Error"].get("Code") not in (
-            "InvalidClientTokenId",
-            "InvalidIdentityToken",
-            "ExpiredToken",
-            "SignatureDoesNotMatch",
-        ):
-            raise
-        print("No or invalid AWS credentials configured for partition 'aws'")
+    except (botocore.exceptions.BotoCoreError, botocore.exceptions.ClientError) as ex:
+        print("Unable to validate AWS credentials for partition 'aws': {}".format(str(ex)))
         sys.exit(1)
     else:
         account_id = get_caller_identity_response["Account"]
