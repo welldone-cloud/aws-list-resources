@@ -512,7 +512,7 @@ def analyze_region(region):
     try:
         resource_types_supported = get_supported_resource_types(cloudformation_client, resource_types_common_prefix)
     except Exception as ex:
-        msg = "Unable to list supported resource types for region {}: {}".format(region, str(ex))
+        msg = "Unable to list supported resource types for region {}: {}".format(region, ex)
         log_error(msg, region)
         return
 
@@ -548,7 +548,7 @@ def analyze_region(region):
                 result_collection["regions"][region][resource_type] = resources
 
         except Exception as ex:
-            msg = "Unable to list resource type in region {}: {}: {}".format(region, resource_type, str(ex))
+            msg = "Unable to list resource type in region {}: {}: {}".format(region, resource_type, ex)
             log_error(msg, region)
 
 
@@ -639,7 +639,7 @@ if __name__ == "__main__":
         sts_client = boto_session.client("sts", config=BOTO_CLIENT_CONFIG)
         get_caller_identity_response = sts_client.get_caller_identity()
     except (botocore.exceptions.BotoCoreError, botocore.exceptions.ClientError) as ex:
-        print("Unable to validate AWS credentials for partition 'aws': {}".format(str(ex)))
+        print("Unable to validate AWS credentials for partition 'aws': {}".format(ex))
         sys.exit(1)
     else:
         account_id = get_caller_identity_response["Account"]
@@ -657,7 +657,7 @@ if __name__ == "__main__":
         ec2_response = ec2_client.describe_regions(AllRegions=False)
         enabled_regions = [region["RegionName"] for region in ec2_response["Regions"]]
     except Exception as ex:
-        print("Unable to list regions enabled in the account: {}".format(str(ex)))
+        print("Unable to list regions enabled in the account: {}".format(ex))
         sys.exit(1)
     if args.regions == "ALL":
         args.regions = sorted(enabled_regions)
@@ -705,7 +705,7 @@ if __name__ == "__main__":
                 future.result()
             except Exception as ex:
                 region = futures[future]
-                msg = "Unexpected error while collecting resources for region {}: {}".format(region, str(ex))
+                msg = "Unexpected error while collecting resources for region {}: {}".format(region, ex)
                 log_error(msg, region)
 
     # Move resources that are reported by all regions in exactly the same way (e.g., global resources) to the
