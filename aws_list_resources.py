@@ -463,20 +463,39 @@ def get_common_string_prefix(str_values):
     return shortest_str
 
 
+def get_normalized_resource_type_content(value):
+    """
+    Returns a copy of the given resource type content with all lists sorted, including nested ones. This allows for
+    comparisons that are independent of list order.
+    """
+    if isinstance(value, dict):
+        return {k: get_normalized_resource_type_content(v) for k, v in value.items()}
+    if isinstance(value, list):
+        normalized_items = [get_normalized_resource_type_content(item) for item in value]
+        return sorted(normalized_items, key=lambda item: json.dumps(item, sort_keys=True))
+    return value
+
+
 def get_repeated_resource_types():
     """
-    Returns the resource types that are reported in exactly the same way by all targeted regions (e.g., global
-    resources). If only one region is targeted, an empty list is returned.
+    Returns the resource types that are reported with the same content by all targeted regions (e.g., global
+    resources). The order of list elements is ignored, as it can differ across regions. If only one region is targeted,
+    an empty list is returned.
     """
     if len(args.regions) < 2:
         return []
 
     repeated_resource_types = []
     for resource_type in result_collection["regions"][args.regions[0]]:
-        resource_type_content = result_collection["regions"][args.regions[0]][resource_type]
+        resource_type_content = get_normalized_resource_type_content(
+            result_collection["regions"][args.regions[0]][resource_type]
+        )
         is_repeated = True
         for region in args.regions[1:]:
-            if result_collection["regions"][region].get(resource_type) != resource_type_content:
+            comparison_resource_type_content = get_normalized_resource_type_content(
+                result_collection["regions"][region].get(resource_type)
+            )
+            if resource_type_content != comparison_resource_type_content:
                 is_repeated = False
                 break
         if is_repeated:
@@ -708,7 +727,7 @@ if __name__ == "__main__":
                 msg = "Unexpected error while collecting resources for region {}: {}".format(region, ex)
                 log_error(msg, region)
 
-    # Move resources that are reported by all regions in exactly the same way (e.g., global resources) to the
+    # Move resources that are reported by all regions with the same content (e.g., global resources) to the
     # "_multiple" section of the result collection
     for resource_type in get_repeated_resource_types():
         for region in args.regions:
