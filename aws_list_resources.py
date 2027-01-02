@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 
 import argparse
-import boto3
-import botocore.config
-import botocore.exceptions
 import concurrent.futures
 import datetime
 import fnmatch
 import importlib.metadata
 import json
 import os
-import packaging.requirements
-import packaging.version
 import pathlib
 import re
 import sys
+
+import boto3
+import botocore.config
+import botocore.exceptions
+import packaging.requirements
+import packaging.version
 
 AWS_DEFAULT_REGION = "us-east-1"
 
@@ -258,9 +259,7 @@ def apply_default_resources_filter(resource_type, resources):
                 "/9365fccb574542008002c6e16a2661c1",
                 "/bad4fce562694454ad06bb72cb224704",
             )
-            return {
-                k: v for k, v in resources.items() if not any([k.endswith(suffix) for suffix in default_resources])
-            }
+            return {k: v for k, v in resources.items() if not any(k.endswith(suffix) for suffix in default_resources)}
 
         case "AWS::KMS::Alias":
             return {k: v for k, v in resources.items() if not k.startswith("alias/aws/")}
@@ -349,9 +348,7 @@ def apply_default_resources_filter(resource_type, resources):
                 "SSM",
                 "TrendMicro",
             )
-            return {
-                k: v for k, v in resources.items() if not any([k.startswith(prefix) for prefix in default_prefixes])
-            }
+            return {k: v for k, v in resources.items() if not any(k.startswith(prefix) for prefix in default_prefixes)}
 
         case "AWS::SSM::PatchBaseline":
             return {k: v for k, v in resources.items() if not v.get("Name", "").startswith("AWS-")}
@@ -427,7 +424,7 @@ def get_resources(cloudcontrol_client, resource_type):
                         if resource_properties:
                             resources_in_page[resource_identifier] = resource_properties
 
-                    except Exception:
+                    except Exception:  # noqa: BLE001, S110
                         pass
 
             collected_resources.update(resources_in_page)
@@ -509,7 +506,7 @@ def log_error(msg, region):
     Logs the given error message to both the result file and to console output.
     """
     result_collection["_metadata"]["errors"][region].append(msg)
-    print("Error: {}".format(msg))
+    print(f"Error: {msg}")
 
 
 def analyze_region(region):
@@ -519,7 +516,7 @@ def analyze_region(region):
     """
     boto_session = boto3.Session(profile_name=args.profile, region_name=region)
 
-    print("Reading supported resource types for region {}".format(region))
+    print(f"Reading supported resource types for region {region}")
     cloudformation_client = boto_session.client("cloudformation", config=BOTO_CLIENT_CONFIG)
 
     # If there are resource type arguments, we can try to make the listing of supported resource types more efficient
@@ -530,17 +527,15 @@ def analyze_region(region):
     resource_types_common_prefix = get_common_string_prefix(resource_types_prefixes)
     try:
         resource_types_supported = get_supported_resource_types(cloudformation_client, resource_types_common_prefix)
-    except Exception as ex:
-        msg = "Unable to list supported resource types for region {}: {}".format(region, ex)
+    except (botocore.exceptions.BotoCoreError, botocore.exceptions.ClientError) as ex:
+        msg = f"Unable to list supported resource types for region {region}: {ex}"
         log_error(msg, region)
         return
 
     # Log if there are resource type arguments that don't have any matches in this region
     for pattern in sorted(resource_types_in_arguments):
         if not fnmatch.filter(resource_types_supported, pattern):
-            msg = "Provided resource type does not match any supported resource types in region {}: {}".format(
-                region, pattern
-            )
+            msg = f"Provided resource type does not match any supported resource types in region {region}: {pattern}"
             log_error(msg, region)
 
     # Filter resource types by include and exclude arguments
@@ -553,21 +548,21 @@ def analyze_region(region):
 
     # Log if no resource types remain to be listed after applying include and exclude arguments
     if not resource_types_targeted:
-        msg = "No resource types to be listed for region: {}".format(region)
+        msg = f"No resource types to be listed for region: {region}"
         log_error(msg, region)
         return
 
     # List resources for each targeted resource type
     cloudcontrol_client = boto_session.client("cloudcontrol", config=BOTO_CLIENT_CONFIG)
     for resource_type in resource_types_targeted:
-        print("Listing {}, region {}".format(resource_type, region))
+        print(f"Listing {resource_type}, region {region}")
         try:
             resources = get_resources(cloudcontrol_client, resource_type)
             if resources:
                 result_collection["regions"][region][resource_type] = resources
 
-        except Exception as ex:
-            msg = "Unable to list resource type in region {}: {}: {}".format(region, resource_type, ex)
+        except Exception as ex:  # noqa: BLE001
+            msg = f"Unable to list resource type in region {region}: {resource_type}: {ex}"
             log_error(msg, region)
 
 
@@ -597,10 +592,10 @@ def parse_regions(val):
 
 if __name__ == "__main__":
     # Check runtime environment
-    if sys.version_info < (3, 11):
+    if sys.version_info < (3, 11):  # noqa: UP036
         print("Python version 3.11 or higher required")
         sys.exit(1)
-    with open(os.path.join(pathlib.Path(__file__).parent, "requirements.txt"), "r") as requirements_file:
+    with open(os.path.join(pathlib.Path(__file__).parent, "requirements.txt")) as requirements_file:
         for requirements_line in requirements_file.read().splitlines():
             requirement = packaging.requirements.Requirement(requirements_line)
             expected_version_specifier = requirement.specifier
@@ -608,8 +603,8 @@ if __name__ == "__main__":
                 installed_version = packaging.version.parse(importlib.metadata.version(requirement.name))
                 if installed_version not in expected_version_specifier:
                     raise ImportError()
-            except Exception:
-                print("Unfulfilled requirement: {}".format(requirements_line))
+            except (ImportError, OSError, ValueError):
+                print(f"Unfulfilled requirement: {requirements_line}")
                 sys.exit(1)
 
     # Parse arguments
@@ -650,7 +645,7 @@ if __name__ == "__main__":
         if not boto_session.region_name:
             boto_session = boto3.Session(profile_name=args.profile, region_name=AWS_DEFAULT_REGION)
     except botocore.exceptions.BotoCoreError as ex:
-        print("Error: {}".format(ex))
+        print(f"Error: {ex}")
         sys.exit(1)
 
     # Test for valid credentials
@@ -658,7 +653,7 @@ if __name__ == "__main__":
         sts_client = boto_session.client("sts", config=BOTO_CLIENT_CONFIG)
         get_caller_identity_response = sts_client.get_caller_identity()
     except (botocore.exceptions.BotoCoreError, botocore.exceptions.ClientError) as ex:
-        print("Unable to validate AWS credentials for partition 'aws': {}".format(ex))
+        print(f"Unable to validate AWS credentials for partition 'aws': {ex}")
         sys.exit(1)
     else:
         account_id = get_caller_identity_response["Account"]
@@ -667,7 +662,7 @@ if __name__ == "__main__":
     # Validate partition
     partition = account_principal.split(":")[1]
     if partition != "aws":
-        print("Invalid AWS partition '{}': only 'aws' is supported".format(partition))
+        print(f"Invalid AWS partition '{partition}': only 'aws' is supported")
         sys.exit(1)
 
     # Prepare target regions
@@ -675,15 +670,15 @@ if __name__ == "__main__":
     try:
         ec2_response = ec2_client.describe_regions(AllRegions=False)
         enabled_regions = [region["RegionName"] for region in ec2_response["Regions"]]
-    except Exception as ex:
-        print("Unable to list regions enabled in the account: {}".format(ex))
+    except (botocore.exceptions.BotoCoreError, botocore.exceptions.ClientError) as ex:
+        print(f"Unable to list regions enabled in the account: {ex}")
         sys.exit(1)
     if args.regions == "ALL":
         args.regions = sorted(enabled_regions)
     else:
         for region in args.regions:
             if region not in enabled_regions:
-                print("Invalid or disabled region for account: {}".format(region))
+                print(f"Invalid or disabled region for account: {region}")
                 sys.exit(1)
 
     # Prepare results directory
@@ -697,7 +692,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     # Prepare result collection structure
-    run_timestamp = datetime.datetime.now(datetime.timezone.utc).strftime(TIMESTAMP_FORMAT)
+    run_timestamp = datetime.datetime.now(datetime.UTC).strftime(TIMESTAMP_FORMAT)
     result_collection = {
         "_metadata": {
             "account_id": account_id,
@@ -713,7 +708,7 @@ if __name__ == "__main__":
     }
 
     # Collect resources using one thread per target region
-    print("Analyzing account ID {}".format(account_id))
+    print(f"Analyzing account ID {account_id}")
     futures = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(args.regions)) as executor:
         for region in args.regions:
@@ -722,9 +717,9 @@ if __name__ == "__main__":
         for future in concurrent.futures.as_completed(futures.keys()):
             try:
                 future.result()
-            except Exception as ex:
+            except Exception as ex:  # noqa: BLE001
                 region = futures[future]
-                msg = "Unexpected error while collecting resources for region {}: {}".format(region, ex)
+                msg = f"Unexpected error while collecting resources for region {region}: {ex}"
                 log_error(msg, region)
 
     # Move resources that are reported by all regions with the same content (e.g., global resources) to the
@@ -735,8 +730,8 @@ if __name__ == "__main__":
         result_collection["regions"]["_multiple"][resource_type] = resource_content
 
     # Write result file
-    result_file = os.path.join(results_directory, "resources_{}_{}.json".format(account_id, run_timestamp))
+    result_file = os.path.join(results_directory, f"resources_{account_id}_{run_timestamp}.json")
     with open(result_file, "w", encoding="utf-8") as out_file:
         json.dump(result_collection, out_file, indent=2, sort_keys=True)
 
-    print("\nDone, result file written to {}".format(result_file))
+    print(f"\nDone, result file written to {result_file}")
